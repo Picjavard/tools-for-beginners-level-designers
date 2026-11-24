@@ -41,6 +41,9 @@ namespace Arlycad
             if (serializedObject.FindProperty("repeatWhileInside").boolValue)
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("repeatInterval"));
 
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("waitForKey"));
+            if (serializedObject.FindProperty("waitForKey").boolValue)
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("activationKey"));
             EditorGUILayout.PropertyField(serializedObject.FindProperty("debugLog"));
 
             EditorGUILayout.Space();
@@ -48,8 +51,6 @@ namespace Arlycad
             EditorGUILayout.PropertyField(serializedObject.FindProperty("whenLeft"));
             if (serializedObject.FindProperty("repeatWhileInside").boolValue)
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("whileInside"));
-
-            DrawObjectEvents();
 
             if (Application.isPlaying)
                 EditorGUILayout.HelpBox("Сейчас внутри: " + zone.InsideCount, MessageType.None);
@@ -101,32 +102,6 @@ namespace Arlycad
             }
 
             return false;
-        }
-
-        void DrawObjectEvents()
-        {
-            bool hasCalls = HasPersistentCalls("OnEnter") || HasPersistentCalls("OnExit");
-            string key = "Arlycad.ZoneTrigger.ObjectEvents";
-            bool open = hasCalls || SessionState.GetBool(key, false);
-            open = EditorGUILayout.Foldout(open, "События с объектом", true);
-            if (!hasCalls)
-                SessionState.SetBool(key, open);
-
-            if (!open)
-                return;
-
-            EditorGUI.indentLevel++;
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("OnEnter"));
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("OnExit"));
-            EditorGUI.indentLevel--;
-        }
-
-        bool HasPersistentCalls(string propertyName)
-        {
-            SerializedProperty calls = serializedObject
-                .FindProperty(propertyName)
-                .FindPropertyRelative("m_PersistentCalls.m_Calls");
-            return calls != null && calls.arraySize > 0;
         }
     }
 }

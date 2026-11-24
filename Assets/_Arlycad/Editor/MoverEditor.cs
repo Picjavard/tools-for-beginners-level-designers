@@ -7,10 +7,11 @@ namespace Arlycad
     public class MoverEditor : Editor
     {
         const string Help =
-            "Поставьте объект в позу «закрыто». Сдвиг и поворот задают позу «открыто»: " +
-            "дверь вверх — сдвиг Y, дверь на петлях — поворот Y. " +
-            "Либо перетащите пустой объект в «Точку назначения». " +
-            "Зона вызывает ToEnd, ToStart или Toggle. Длительность 0 ставит объект в позу сразу.";
+            "Сдвиг и поворот едут сами по себе и складываются в одну позу. " +
+            "У каждого свои секунды, оси и режим: один раз, туда и обратно, бесконечно. " +
+            "Дверь — поворот локально Y = 90, один раз. Лифт — сдвиг в мире по Y, туда и обратно. " +
+            "Монетка — сдвиг туда и обратно, поворот в мире Y = 360, бесконечно. " +
+            "Точка назначения заменяет числа обоих каналов. Зона вызывает ToEnd, ToStart или Toggle.";
 
         public override void OnInspectorGUI()
         {
@@ -20,11 +21,27 @@ namespace Arlycad
             EditorGUI.EndDisabledGroup();
 
             EditorGUILayout.HelpBox(Help, MessageType.Info);
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("duration"));
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("offset"));
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("angle"));
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("destination"));
 
+            EditorGUILayout.LabelField("Сдвиг", EditorStyles.boldLabel);
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("moveDuration"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("moveMode"));
+            bool hasDestination = serializedObject.FindProperty("destination").objectReferenceValue != null;
+            EditorGUI.BeginDisabledGroup(hasDestination);
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("worldOffset"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("offset"));
+            EditorGUI.EndDisabledGroup();
+
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Поворот", EditorStyles.boldLabel);
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("turnDuration"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("turnMode"));
+            EditorGUI.BeginDisabledGroup(hasDestination);
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("worldAngle"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("angle"));
+            EditorGUI.EndDisabledGroup();
+
+            EditorGUILayout.Space();
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("destination"));
             Mover mover = (Mover)target;
             if (mover.destination != null && mover.destination.IsChildOf(mover.transform))
             {
@@ -33,13 +50,38 @@ namespace Arlycad
                     MessageType.Warning);
             }
 
+            SerializedProperty push = serializedObject.FindProperty("pushBodies");
+            EditorGUI.BeginChangeCheck();
+            EditorGUILayout.PropertyField(push);
+            bool pushChanged = EditorGUI.EndChangeCheck();
+
             EditorGUILayout.PropertyField(serializedObject.FindProperty("smooth"));
             EditorGUILayout.PropertyField(serializedObject.FindProperty("playOnStart"));
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("pingPong"));
-            EditorGUILayout.Space();
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("whenStarted"));
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("whenFinished"));
+
+            bool moveForever = serializedObject.FindProperty("moveMode").enumValueIndex == (int)Mover.DriveMode.Forever;
+            bool turnForever = serializedObject.FindProperty("turnMode").enumValueIndex == (int)Mover.DriveMode.Forever;
+            if (!moveForever || !turnForever)
+            {
+                EditorGUILayout.Space();
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("whenStarted"));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("whenFinished"));
+            }
+
             serializedObject.ApplyModifiedProperties();
+            if (pushChanged && push.boolValue)
+                EnsurePusher(mover);
+        }
+
+        static void EnsurePusher(Mover mover)
+        {
+            Rigidbody body = mover.GetComponent<Rigidbody>();
+            if (body == null)
+                body = Undo.AddComponent<Rigidbody>(mover.gameObject);
+
+            Undo.RecordObject(body, "Расталкивать тела");
+            body.isKinematic = true;
+            body.useGravity = false;
+            body.interpolation = RigidbodyInterpolation.None;
         }
     }
 }

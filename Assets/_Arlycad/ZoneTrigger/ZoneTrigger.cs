@@ -1,23 +1,20 @@
-﻿using System;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Controls;
 
 namespace Arlycad
 {
     /// <summary>
     /// Объём, который вызывает UnityEvent, когда в него входит подходящий объект.
     /// Сам ничего не открывает и не телепортирует: эти действия вешаются на события.
-    /// Старые поля OnEnter и OnExit сохранены и по-прежнему передают объект.
     /// </summary>
     [DisallowMultipleComponent]
     [RequireComponent(typeof(Collider))]
     [AddComponentMenu("Arlycad/Zone Trigger", 1)]
     public class ZoneTrigger : MonoBehaviour
     {
-        [Serializable]
-        public class TriggerEvent : UnityEvent<GameObject> { }
-
         [InspectorName("Реагировать на всех")]
         [Tooltip("Реагировать на любой физический объект. Роли тогда не проверяются.")]
         public bool reactToAny;
@@ -44,13 +41,20 @@ namespace Arlycad
         [Min(0.05f)]
         public float repeatInterval = 1f;
 
+        [InspectorName("Ждать клавишу")]
+        [Tooltip("Не вызывать «При входе» в момент входа. Пока подходящий объект внутри, внизу экрана показана клавиша. Событие входа сработает по нажатию.")]
+        public bool waitForKey;
+
+        [InspectorName("Клавиша")]
+        [Tooltip("Какую клавишу показать и ждать. Буква рисуется в квадрате внизу экрана.")]
+        public Key activationKey = Key.E;
+
         [InspectorName("Писать в консоль")]
         [Tooltip("Писать в Console, почему зона приняла или не приняла объект. Включайте, когда у студента «не работает».")]
         public bool debugLog;
 
-        [Header("События без аргумента")]
         [InspectorName("При входе")]
-        [Tooltip("Действия при входе. Сюда вешайте SetActive, Play, Spawn, Teleport: методы, которым не нужен объект.")]
+        [Tooltip("Действия при входе. Сюда вешайте SetActive, Play, Spawn, Teleport.")]
         public UnityEvent whenEntered = new UnityEvent();
 
         [InspectorName("При выходе")]
@@ -61,23 +65,16 @@ namespace Arlycad
         [Tooltip("Повтор, пока объект внутри. Число (урон, интервал) задаётся на том компоненте, который вы вызываете, а не в этом событии.")]
         public UnityEvent whileInside = new UnityEvent();
 
-        [Header("События с объектом")]
-        [InspectorName("При входе, с объектом")]
-        [Tooltip("Прежнее событие входа. В аргументе корень вошедшего объекта (тот, на ком Rigidbody). Уже настроенные вызовы остаются здесь.")]
-        public TriggerEvent OnEnter = new TriggerEvent();
-
-        [InspectorName("При выходе, с объектом")]
-        [Tooltip("Прежнее событие выхода. В аргументе тот же объект, что приходил в OnEnter.")]
-        public TriggerEvent OnExit = new TriggerEvent();
-
         readonly TriggerLatch latch = new TriggerLatch();
         readonly List<GameObject> entered = new List<GameObject>();
         readonly List<GameObject> exited = new List<GameObject>();
+        readonly List<GameObject> waiting = new List<GameObject>();
         readonly Dictionary<ActorId, float> nextEnterTime = new Dictionary<ActorId, float>();
         readonly Dictionary<GameObject, float> nextRepeatAt = new Dictionary<GameObject, float>();
         readonly List<GameObject> repeatKeys = new List<GameObject>();
 
         bool spent;
+        bool keySuppressed;
 
         public int InsideCount
         {
@@ -93,6 +90,9 @@ namespace Arlycad
 
         void OnTriggerEnter(Collider other)
         {
+            if (IgnoreCollider(other))
+                return;
+
             ActorQuery.Hit hit = ActorQuery.Describe(other);
             if (hit.Identity == null || hit.Identity == gameObject)
                 return;
@@ -114,6 +114,14 @@ namespace Arlycad
                 return;
             }
 
+            if (waitForKey)
+            {
+                waiting.Add(hit.Identity);
+                if (!keySuppressed)
+                    ZoneKeyPrompt.Show(this);
+                return;
+            }
+
             if (IsCoolingDown(hit.Identity))
             {
                 latch.Exit(hit.Identity);
@@ -130,6 +138,9 @@ namespace Arlycad
 
         void OnTriggerExit(Collider other)
         {
+            if (IgnoreCollider(other))
+                return;
+
             ActorQuery.Hit hit = ActorQuery.Describe(other);
             if (hit.Identity == null)
                 return;
@@ -137,11 +148,21 @@ namespace Arlycad
             if (!latch.Exit(hit.Identity))
                 return;
 
+            waiting.Remove(hit.Identity);
+            if (waitForKey && latch.Count == 0)
+            {
+                keySuppressed = false;
+                ZoneKeyPrompt.Hide(this);
+            }
+
             exited.Add(hit.Identity);
         }
 
         void Update()
         {
+            if (waitForKey)
+                TryActivateKey();
+
             if (!repeatWhileInside || nextRepeatAt.Count == 0)
                 return;
 
@@ -168,6 +189,93 @@ namespace Arlycad
             }
         }
 
+        /// <summary>
+        /// Прячет букву, пока игрок стоит внутри. Следующий вход или ShowKey показывают её снова.
+        /// </summary>
+        public void HideKey()
+        {
+            if (!waitForKey)
+                return;
+
+            keySuppressed = true;
+            ZoneKeyPrompt.Hide(this);
+        }
+
+        /// <summary>
+        /// Снова показывает букву, если подходящий объект всё ещё внутри.
+        /// </summary>
+        public void ShowKey()
+        {
+            if (!waitForKey || spent)
+                return;
+
+            keySuppressed = false;
+            if (latch.Count > 0)
+                ZoneKeyPrompt.Show(this);
+        }
+
+        void TryActivateKey()
+        {
+            if (latch.Count == 0 || spent || keySuppressed)
+            {
+                ZoneKeyPrompt.Hide(this);
+                return;
+            }
+
+            ZoneKeyPrompt.Show(this);
+            if (activationKey == Key.None || Keyboard.current == null)
+                return;
+
+            KeyControl key = Keyboard.current[activationKey];
+            if (key == null || !key.wasPressedThisFrame)
+                return;
+
+            bool activated = false;
+            for (int i = 0; i < waiting.Count; i++)
+            {
+                GameObject actor = waiting[i];
+                if (actor == null)
+                    continue;
+                if (IsCoolingDown(actor))
+                {
+                    Reject(actor, "ещё не прошла пауза между нажатиями");
+                    continue;
+                }
+
+                Stamp(actor);
+                entered.Add(actor);
+                activated = true;
+            }
+
+            if (!activated)
+                return;
+
+            if (onlyOnce)
+            {
+                spent = true;
+                ZoneKeyPrompt.Hide(this);
+            }
+        }
+
+        public string ActivationLabel
+        {
+            get { return LabelOf(activationKey); }
+        }
+
+        static string LabelOf(Key key)
+        {
+            if (key == Key.None)
+                return "";
+            if (key == Key.Space)
+                return "Space";
+
+            string raw = key.ToString();
+            if (raw.StartsWith("Digit") && raw.Length == 6)
+                return raw.Substring(5);
+
+            return raw;
+        }
+
         void LateUpdate()
         {
             for (int i = 0; i < entered.Count; i++)
@@ -180,7 +288,6 @@ namespace Arlycad
                     Debug.Log("Зона «" + name + "»: вошёл " + actor.name, this);
 
                 whenEntered.Invoke();
-                OnEnter.Invoke(actor);
 
                 if (repeatWhileInside)
                     nextRepeatAt[actor] = Time.time + Mathf.Max(0.05f, repeatInterval);
@@ -199,7 +306,6 @@ namespace Arlycad
                     Debug.Log("Зона «" + name + "»: вышел " + actor.name, this);
 
                 whenLeft.Invoke();
-                OnExit.Invoke(actor);
             }
 
             exited.Clear();
@@ -207,9 +313,12 @@ namespace Arlycad
 
         void OnDisable()
         {
+            ZoneKeyPrompt.Hide(this);
+            keySuppressed = false;
             latch.Clear();
             entered.Clear();
             exited.Clear();
+            waiting.Clear();
             nextRepeatAt.Clear();
         }
 
@@ -219,11 +328,29 @@ namespace Arlycad
         public void ResetZone()
         {
             spent = false;
+            keySuppressed = false;
             latch.Clear();
             entered.Clear();
             exited.Clear();
+            waiting.Clear();
             nextEnterTime.Clear();
             nextRepeatAt.Clear();
+            ZoneKeyPrompt.Hide(this);
+        }
+
+        bool IgnoreCollider(Collider other)
+        {
+            if (other == null)
+                return true;
+
+            if (other.GetComponent<CharacterController>() != null)
+                return true;
+
+            Transform otherTransform = other.transform;
+            if (otherTransform == transform || otherTransform.IsChildOf(transform) || transform.IsChildOf(otherTransform))
+                return true;
+
+            return false;
         }
 
         bool IsCoolingDown(GameObject actor)
