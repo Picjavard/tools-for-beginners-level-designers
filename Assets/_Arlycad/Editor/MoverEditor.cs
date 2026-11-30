@@ -22,6 +22,19 @@ namespace Arlycad
 
             EditorGUILayout.HelpBox(Help, MessageType.Info);
 
+            Mover mover = (Mover)target;
+            if (HasConcaveMesh(mover))
+            {
+                EditorGUILayout.HelpBox(
+                    "На объекте вогнутый Mesh Collider. Пока он едет, физика пересобирает его каждый кадр и кадры проседают. " +
+                    "Для двери, лифта, рычага и монетки включите Convex. " +
+                    "Лестницу, арку и трубу, которые стоят на месте, не трогайте: Convex зальёт ступени и проём. " +
+                    "Слишком дробный меш Unity не сделает выпуклым.",
+                    MessageType.Warning);
+                if (GUILayout.Button("Включить Convex"))
+                    MakeConvex(mover);
+            }
+
             EditorGUILayout.LabelField("Сдвиг", EditorStyles.boldLabel);
             EditorGUILayout.PropertyField(serializedObject.FindProperty("moveDuration"));
             EditorGUILayout.PropertyField(serializedObject.FindProperty("moveMode"));
@@ -42,7 +55,6 @@ namespace Arlycad
 
             EditorGUILayout.Space();
             EditorGUILayout.PropertyField(serializedObject.FindProperty("destination"));
-            Mover mover = (Mover)target;
             if (mover.destination != null && mover.destination.IsChildOf(mover.transform))
             {
                 EditorGUILayout.HelpBox(
@@ -82,6 +94,32 @@ namespace Arlycad
             body.isKinematic = true;
             body.useGravity = false;
             body.interpolation = RigidbodyInterpolation.None;
+        }
+
+        static bool HasConcaveMesh(Mover mover)
+        {
+            MeshCollider[] meshes = mover.GetComponentsInChildren<MeshCollider>(true);
+            for (int i = 0; i < meshes.Length; i++)
+            {
+                if (meshes[i] != null && !meshes[i].convex)
+                    return true;
+            }
+
+            return false;
+        }
+
+        static void MakeConvex(Mover mover)
+        {
+            MeshCollider[] meshes = mover.GetComponentsInChildren<MeshCollider>(true);
+            for (int i = 0; i < meshes.Length; i++)
+            {
+                MeshCollider mesh = meshes[i];
+                if (mesh == null || mesh.convex)
+                    continue;
+
+                Undo.RecordObject(mesh, "Включить Convex");
+                mesh.convex = true;
+            }
         }
     }
 }

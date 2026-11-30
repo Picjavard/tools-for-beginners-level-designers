@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -85,7 +85,7 @@ namespace Arlycad
                 return;
 
             warned = true;
-            Debug.LogWarning("Player Controls: не назначен файл PlayerControls. Возьмите префаб Player из Assets/_Arlycad/Player.", this);
+            Debug.LogWarning("Player Controls: не назначен файл PlayerControls. Возьмите префаб Player из Assets/_Arlycad/Modules/Player.", this);
         }
     }
 }

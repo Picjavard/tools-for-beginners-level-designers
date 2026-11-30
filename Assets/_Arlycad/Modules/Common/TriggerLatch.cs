@@ -49,6 +49,14 @@ namespace Arlycad
             return false;
         }
 
+        public bool Contains(GameObject actor)
+        {
+            if (actor == null)
+                return false;
+
+            return counts.ContainsKey(ActorId.Of(actor));
+        }
+
         public void Clear()
         {
             counts.Clear();

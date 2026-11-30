@@ -1,4 +1,5 @@
-﻿using UnityEngine;
+﻿using System.Collections.Generic;
+using UnityEngine;
 
 namespace Arlycad
 {
@@ -62,6 +63,10 @@ namespace Arlycad
         Transform ground;
         Vector3 groundPosition;
         Quaternion groundRotation;
+        Transform carrier;
+        Vector3 carrierPosition;
+        Quaternion carrierRotation;
+        readonly List<Transform> carrierStack = new List<Transform>();
         static readonly RaycastHit[] groundHits = new RaycastHit[8];
         float verticalVelocity;
         float lastGroundedTime = float.NegativeInfinity;
@@ -129,7 +134,12 @@ namespace Arlycad
                 transform.rotation = Quaternion.LookRotation(wish.normalized);
 
             bool grounded = controller.isGrounded;
-            RideGround();
+            if (carrier == null)
+                carrierStack.Clear();
+            if (carrier != null)
+                Ride(carrier, ref carrierPosition, ref carrierRotation);
+            else
+                RideGround();
             if (grounded)
                 lastGroundedTime = Time.time;
 
@@ -148,18 +158,59 @@ namespace Arlycad
             RememberGround();
         }
 
+        public void SetCarrier(Transform support)
+        {
+            if (support == null)
+                return;
+
+            carrierStack.Remove(support);
+            carrierStack.Add(support);
+            if (carrier == support)
+                return;
+
+            carrier = support;
+            PoseOf(support, out carrierPosition, out carrierRotation);
+        }
+
+        public void ClearCarrier(Transform support)
+        {
+            if (support == null)
+                return;
+
+            carrierStack.Remove(support);
+            if (carrier != support)
+                return;
+
+            if (carrierStack.Count == 0)
+            {
+                carrier = null;
+                return;
+            }
+
+            carrier = carrierStack[carrierStack.Count - 1];
+            PoseOf(carrier, out carrierPosition, out carrierRotation);
+        }
+
         void RideGround()
         {
             if (ground == null)
                 return;
 
-            Vector3 position;
-            Quaternion rotation;
-            PoseOf(ground, out position, out rotation);
-            Quaternion turn = rotation * Quaternion.Inverse(groundRotation);
-            Vector3 target = position + turn * (transform.position - groundPosition);
-            groundPosition = position;
-            groundRotation = rotation;
+            Ride(ground, ref groundPosition, ref groundRotation);
+        }
+
+        void Ride(Transform support, ref Vector3 position, ref Quaternion rotation)
+        {
+            if (support == null)
+                return;
+
+            Vector3 nextPosition;
+            Quaternion nextRotation;
+            PoseOf(support, out nextPosition, out nextRotation);
+            Quaternion turn = nextRotation * Quaternion.Inverse(rotation);
+            Vector3 target = nextPosition + turn * (transform.position - position);
+            position = nextPosition;
+            rotation = nextRotation;
 
             Vector3 shift = target - transform.position;
             if (shift.sqrMagnitude < 0.00000001f)

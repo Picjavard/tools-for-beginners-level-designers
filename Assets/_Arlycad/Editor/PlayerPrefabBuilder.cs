@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -9,7 +9,7 @@ namespace Arlycad
 {
     public static class PlayerPrefabBuilder
     {
-        const string Folder = "Assets/_Arlycad/Player";
+        const string Folder = "Assets/_Arlycad/Modules/Player";
         const string PrefabPath = Folder + "/Player.prefab";
         const string MaterialPath = Folder + "/PlayerBody.mat";
         const string ActionsPath = Folder + "/PlayerControls.inputactions";
